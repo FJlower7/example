@@ -1,0 +1,84 @@
+﻿ORGANIZATION_BLOCK "Main"
+TITLE = "Control algorithm"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+
+BEGIN
+NETWORK
+TITLE = "LT1 - Level Transmitter 1 normalization"
+//Here we receive analog input from Level Transmitter 1 in INT data-type. 
+//For normalizaton, we translate it into DINT 32 bit and next DINT into REAL 32 bit with floating point. 
+//We push raw data into ACCU2 throuht place number 27648.0 into ACCU1.
+//Next operation in dividing ACCU2 / ACCU1 and transfer result into "LT_norm"
+      L "LT_raw";
+      ITD;
+      DTR;
+      L 27648.0;
+      /R;
+      T "LT_norm";
+NETWORK
+TITLE = "Pump setpoint"
+//There 1.0 is upper level limit, whats also mean 100%, which was uploaded into ACCU1.
+//For next, push upper level limit into ACCU2 and load current level value.
+//Substract ACCU2 - ACCU1 and transfer it to "FC_setpoint"
+      L 1.0;
+      L "LT_norm";
+      -R;
+      T "FC_setpoint";
+NETWORK
+TITLE = "Set pump start level"
+//Load 0.3 into ACCU1 and transfer that value into "p_L_start"
+      L 0.3;
+      T "p_L_start";
+NETWORK
+TITLE = "Pump activation and start filling process"
+//Load "LT_norm" and "p_L_start" and push first value to ACCU2, second - to ACCU1.
+//Next we check:
+//1. if current level less then or equal to boundary value
+//2. or "fil_continue" is True (1) (that says what filling process was started and interupped by draining process and now it's continue
+//3. and if "btn_Q" is not active, what means draining process is not active and button not toggled
+//then we can close tank valve "v_tank_bit" by reset it to False (0), open filling valve throuht RLO, whitch equal True (1) and after what we opened filling valve we can start pump.
+      L "LT_norm";
+      L "p_L_start";
+      <=R;
+      O "fil_continue";
+      AN "btn_Q";
+      R "v_tank_bit";
+      = "v_p_bit";
+      = "p_run_bit";
+      S "fil_continue";
+NETWORK
+TITLE = "Stop filling process"
+//Load "LT_norm" and 1.0, push "LT_norm" into ACCU2 and 1.0 into ACCU1.
+//If current level equal to 1.0 or more that value, we reset "fil_continue" for stop filling. now if level was decreased from 100% to for example 70%, filling process was not begin.
+//Next we stop the pump and close the valve by reseting their values. 
+      L "LT_norm";
+      L 1.0;
+      >=R;
+      R "fil_continue";
+      R "p_run_bit";
+      R "v_p_bit";
+NETWORK
+TITLE = "Toggle draining button"
+//If "btn_IN" is True (1) then we pairing current state with previous.
+//If we have 1 and 1, then "btn_Q" is 0,
+//if 1 and 0, then "btn_Q" is 0
+      A "btn_IN";
+      FP "btn_FP_mem";
+      X "btn_Q";
+      = "btn_Q";
+NETWORK
+TITLE = "Draining button was pressed"
+//If output is 1, then stop pump and close filling valve.
+//After that we can open draining valve by set it value to 1
+      A "btn_Q";
+      R "p_run_bit";
+      R "v_p_bit";
+      S "v_tank_bit";
+NETWORK
+TITLE = "Draining button is not active"
+//If output is not active, then close draining valve.
+      AN "btn_Q";
+      R "v_tank_bit";
+END_ORGANIZATION_BLOCK
+
